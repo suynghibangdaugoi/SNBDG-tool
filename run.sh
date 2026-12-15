@@ -1,3 +1,58 @@
+yes | pkg update -y && yes | pkg upgrade -y && pkg install -y curl aria2 grep && mkdir -p ~/apk && cat > ~/apk/run.sh <<'EOF'
+#!/data/data/com.termux/files/usr/bin/bash
+D=~/apk; T=$D/.t; X=8
+UA='Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36'
+cd "$D" || exit 1
+rm -rf "$T"; mkdir -p "$T"; rm -f a*.apk a*.apk.aria2
+
+NAMES=(Anya-Clone Clone-VIP-03 Clone-VIP-02 Clone-VIP-01 Clone-VIP-04)
+U=('https://www.mediafire.com/file/ewktwu9btnwuzv3/Anya-Clone-Release.apk/file' 'https://www.mediafire.com/file/ua7ou95jj7wp46g/ArceusX_QT_CloneVip%2528SameHwi%2529By_Anya_03-2.749.1427.apk_clone.apk/file' 'https://www.mediafire.com/file/sw4yy1h67jrpjrf/ArceusX_QT_CloneVip%2528SameHwi%2529By_Anya_02-2.749.1427.apk_clone.apk/file' 'https://www.mediafire.com/file/9xkchh93aha9h60/ArceusX_QT_CloneVip%2528SameHwi%2529By_Anya_01-2.749.1427.apk_clone.apk/file' 'https://www.mediafire.com/file/riyvipz7oidr7rf/ArceusX_QT_CloneVip(SameHwi)By_Anya+04-2.749.1427.apk_clone.apk/file')
+N=${#U[@]}
+
+E=$'\e'; G=$E'[32m'; R=$E'[31m'; Y=$E'[33m'; C=$E'[36m'; B=$E'[1m'; Z=$E'[0m'
+FULL='████████████'; EMPTY='░░░░░░░░░░░░'; LINE='━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'
+
+if ! su -c id 2>&1 | grep -q 'uid=0'; then
+  echo "${Y}⚠ Không xác nhận được root, vẫn thử cài tiếp...${Z}"; sleep 2
+fi
+termux-wake-lock 2>/dev/null
+
+cleanup(){ kill $(jobs -p) 2>/dev/null; termux-wake-unlock 2>/dev/null; printf '\e[?25h'; }
+trap 'cleanup; echo; echo "Đã huỷ."; exit 130' INT TERM
+
+for i in $(seq 1 $N); do echo LINK > $T/s$i; done
+
+dl(){ local i=$1 d t ua c A
+  for t in 1 2 3; do
+    for ua in "" "$UA"; do
+      A=(); [ -n "$ua" ] && A=(-A "$ua")
+      c=$(curl -sL --max-time 20 "${A[@]}" -o $T/h$i -w '%{http_code}' "${U[i-1]}")
+      d=$(grep -oP 'https://download[^"]+' $T/h$i 2>/dev/null | head -1)
+      [ -z "$d" ] && d=$(grep -oP 'data-scrambled-url="\K[^"]+' $T/h$i 2>/dev/null | head -1 | base64 -d 2>/dev/null)
+      [ -n "$d" ] && break 2
+    done
+    sleep 1
+  done
+  d=${d//&amp;/&}
+  [ -z "$d" ] && { echo "$c" > $T/e$i; echo ERR_LINK > $T/s$i; return; }
+  echo DL > $T/s$i
+  aria2c -c -x$X -s$X -k1M --file-allocation=none --summary-interval=1 \
+    --console-log-level=error --download-result=hide --max-tries=5 --retry-wait=1 \
+    --connect-timeout=10 -d "$D" -o a$i.apk "$d" > $T/l$i 2>&1 \
+    && echo DLOK > $T/s$i || echo ERR_DL > $T/s$i
+}
+
+install_one(){ local i=$1 f=$D/a$i.apk o
+  echo INSTALL > $T/s$i
+  o=$(su -c "pm install -r -S $(stat -c %s "$f")" < "$f" 2>&1)
+  if ! grep -q Success <<<"$o"; then
+    o=$(su -c "cp '$f' /data/local/tmp/a$i.apk && chmod 644 /data/local/tmp/a$i.apk && pm install -r /data/local/tmp/a$i.apk; rm -f /data/local/tmp/a$i.apk" 2>&1)
+  fi
+  if grep -q Success <<<"$o"; then echo DONE > $T/s$i; rm -f "$f"
+  else echo FAIL > $T/s$i; tail -1 <<<"$o" > $T/e$i; fi
+}
+
+inst(){ local i s busy
 while :; do
     busy=0
     for i in $(seq 1 $N); do
