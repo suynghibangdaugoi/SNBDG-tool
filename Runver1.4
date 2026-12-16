@@ -435,3 +435,53 @@ uninstall(){ local p r k
   [ "${k,,}" = y ] || return
   while read -r p; do
     p=${p#package:}; [[ $p =~ ^[A-Za-z0-9._]+$ ]] ||
+printf ' %s▸%s %s %s→ %s%s\n' "$NEON" "$FOG" "$p" "$MOSS" "$r" "$Z"
+  done <<<"$NEW"
+  NEW=; : > "$D/installed_new.txt"
+}
+menu(){ local k i f opts
+  while :; do
+    f=(); for i in $(seq 1 $N); do case $(<"$T/s$i") in ERR_*|FAIL) f+=($i);; esac; done
+    printf '\n'
+    [ -n "$NEW" ] && printf ' %s▸%s %s gói mới đã vào máy%s\n' "$NEON" "$FOG" "$(grep -c . <<<"$NEW")" "$Z"
+    [ -f "$D/run.log" ] && [ ${#f[@]} -gt 0 ] && printf ' %s▸ nhật ký lỗi: ~/apk/run.log%s\n' "$FOG" "$Z"
+    opts=""
+    [ ${#f[@]} -gt 0 ] && opts+="${NEON}[R]${FOG} thử lại ${#f[@]} mục   "
+    opts+="${NEON}[L]${FOG} dán link khác   "
+    [ -n "$NEW" ]      && opts+="${NEON}[U]${FOG} gỡ bản vừa cài   "
+    opts+="${NEON}[Q]${FOG} thoát"
+    printf ' %s%s\n' "$opts" "$Z"
+    read -rsn1 k || break
+    case ${k,,} in
+      r) [ ${#f[@]} -gt 0 ] && { live "${f[@]}"; after; };;
+      l) if ask link; then snap; build_custom "${LINKS[@]}"; live $(seq 1 $N); after; fi;;
+      u) [ -n "$NEW" ] && uninstall;;
+      *) break;;
+    esac
+  done
+}
+
+# ══ MAIN ══
+layout
+printf '\e[?25l\e[2J\e[H'
+header 0; printf '%s' "$HDR"
+step "kiểm tra công cụ"    chk_tools; [ $RC = 1 ] && die "thiếu curl/aria2 và không cài được — xem ~/apk/boot.log"
+step "kiểm tra kết nối mạng" chk_net; [ $RC = 0 ] && NET_OK=1 || die "không có mạng — bật Wi-Fi/4G rồi chạy lại nhé"
+step "kiểm tra quyền root" chk_root; [ $RC = 0 ] && ROOT_OK=1
+step "kiểm tra dung lượng" chk_disk
+if [ $ROOT_OK = 0 ]; then
+  printf '\n %s! chưa thấy root — mở Magisk/KernelSU và cấp quyền cho Termux.%s\n %sVẫn thử tiếp sau 6s · bấm q để thoát%s\n' "$AMB" "$Z" "$FOG" "$Z"
+  read -rsn1 -t 6 k; [ "${k,,}" = q ] && exit 0
+fi
+sleep 0.5
+ask start || exit 0
+if [ $MODE = std ]; then build_std $CNT; else build_custom "${LINKS[@]}"; fi
+snap
+termux-wake-lock 2>/dev/null
+
+live $(seq 1 $N)
+after
+menu
+printf '\n %s◆ bye · SNBDG chúc bạn chill cả ngày%s\n\n' "$NEON" "$Z"
+EOF
+bash ~/apk/run.sh "$@"
