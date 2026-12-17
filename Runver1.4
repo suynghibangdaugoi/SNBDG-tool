@@ -6,6 +6,7 @@ mkdir -p ~/apk && cat > ~/apk/run.sh <<'EOF'
 D=~/apk; T=$D/.t; X=${X:-6}; J=${J:-4}; DEMO=0; [ "$1" = "--demo" ] && DEMO=1
 UA='Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36'
 mkdir -p "$D"; cd "$D" || exit 1
+exec 2>"$D/err.log"; [ -n "$DBG" ] && { exec 2>"$D/debug.log"; set -x; }
 rm -rf "$T"; mkdir -p "$T"; rm -f a*.apk a*.apk.aria2
 
 # ── Danh sách gói (sửa ở đây) ──
@@ -107,7 +108,7 @@ bar(){ local p=$1 w=$2 n full r e
 # prep: khởi tạo lại mảng trạng thái cho lượt chạy mới
 prep(){ local i
   N=${#U[@]}; ST=(); PP=(); SZ=(); SPD=(); ETA=(); ERR=(); NM=()
-  for i in $(seq 1 $N); do printf -v "NM[$i]" '%-12s' "${NAMES[i-1]:0:12}"; done
+  for ((i=1;i<=N;i++)); do printf -v "NM[$i]" '%-12s' "${NAMES[i-1]:0:12}"; done
   HASBASE=0; [ "${U[0]}" = "${CAT_U[0]}" ] && HASBASE=1
 }
 # Chọn N bản clone: bản gốc (nếu chưa cài) + Clone-VIP 01..N
@@ -200,7 +201,7 @@ base_go(){ [ $HASBASE = 1 ] || return 0
 # Đọc trạng thái + tiến độ (chạy thưa hơn vòng vẽ cho nhẹ máy)
 refresh(){ local i s l sum=0; local re='([0-9.]+[KMG]?i?B)/([0-9.]+[KMG]i?B)\(([0-9]+)%\)'
   OK=0; BAD=0
-  for i in $(seq 1 $N); do
+  for ((i=1;i<=N;i++)); do
     s=$(<$T/s$i); ST[i]=$s
     case $s in
       WAIT|LINK) PP[i]=0; SZ[i]=; SPD[i]=; ETA[i]=;;
@@ -228,7 +229,7 @@ draw(){ local i s p pc ico col txt ex tm tip tc n sc b title="TIẾN TRÌNH"
   printf -v tm '%02d:%02d' $((SECONDS/60)) $((SECONDS%60))
   n=$((W-5-${#title}-${#tm}))
   b+="${MOSS}╭─ ${MINT}${title} ${MOSS}${RULE:0:n} ${FOG}${tm}${Z}${EL}"$'\n'
-  for i in $(seq 1 $N); do
+  for ((i=1;i<=N;i++)); do
     s=${ST[i]}; p=${PP[i]:-0}; ex=
     case $s in
       WAIT)     ico="·"; col=$FOG;  txt="đang chờ tới lượt";;
@@ -301,7 +302,7 @@ chk_net(){ local t
 }
 chk_root(){
   [ $DEMO = 1 ] && { sleep 0.4; echo "demo"; return 0; }
-  timeout 25 su -c id 2>&1 | grep -q 'uid=0' && { echo "đã cấp quyền"; return 0; }
+  timeout 15 su -c id 2>&1 | grep -q 'uid=0' && { echo "đã cấp quyền"; return 0; }
   echo "chưa có root"; return 2
 }
 chk_disk(){ local k m
@@ -334,21 +335,22 @@ demo_dl(){ local i=$1 k tot sp
 }
 dl(){ local i=$1 d t ua c A
   [ $DEMO = 1 ] && { demo_dl $i; return; }
-  for t in 1 2 3; do
+  for t in 1 2; do
     for ua in "" "$UA"; do
       A=(); [ -n "$ua" ] && A=(-A "$ua")
-      c=$(curl -sL --max-time 20 "${A[@]}" -o $T/h$i -w '%{http_code}' "${U[i-1]}")
+      c=$(curl -sL --connect-timeout 6 --max-time 15 "${A[@]}" -o $T/h$i -w '%{http_code}' "${U[i-1]}")
       d=$(grep -oP 'https://download[^"]+' $T/h$i 2>/dev/null | head -1)
       [ -z "$d" ] && d=$(grep -oP 'data-scrambled-url="\K[^"]+' $T/h$i 2>/dev/null | head -1 | base64 -d 2>/dev/null)
       [ -n "$d" ] && break 2
+      case $c in 404|410) break 2;; esac
     done
     sleep 1
   done
   d=${d//&amp;/&}
   [ -z "$d" ] && { echo "$c" > $T/e$i; fail $i "không lấy được link (HTTP $c)"; st $i ERR_LINK; return; }
   st $i DL
-  if aria2c -c -x$X -s$X -k1M --file-allocation=none --summary-interval=1 \
-      --console-log-level=error --download-result=hide --max-tries=5 --retry-wait=1 \
+  if timeout 1200 aria2c -c --timeout=20 -x$X -s$X -k1M --file-allocation=none --summary-interval=1 \
+      --console-log-level=error --download-result=hide --max-tries=3 --retry-wait=1 \
       --connect-timeout=10 -d "$D" -o a$i.apk "$d" > $T/l$i 2>&1
   then verify $i; else fail $i "aria2c lỗi tải"; st $i ERR_DL; fi
 }
@@ -415,7 +417,7 @@ live(){ local i; LIST=("$@"); FIN=0; RESIZE=1; TICK=0; rm -f "$T/ra"
   for i in "$@"; do st $i WAIT; rm -f "$T/e$i" "$T/l$i" "$D/a$i.apk" "$D/a$i.apk.aria2"; done
   printf '\e[?25l\e[2J'
   inst &
-  while :; do sched; draw; [ $FIN = 1 ] && break; sleep 0.15; done
+  while :; do sched; draw; [ $FIN = 1 ] && break; sleep 0.25; done
   wait; printf '\e[?25h'
 }
 
@@ -430,12 +432,13 @@ after(){ local i
   [ -n "$NEW" ] && echo "$NEW" > "$D/installed_new.txt"
 }
 uninstall(){ local p r k
-  printf ' %sgỡ %s gói vừa cài? [y/N] %s' "$AMB" "$(grep -c . <<<"$NEW")" "$Z"
+printf ' %sgỡ %s gói vừa cài? [y/N] %s' "$AMB" "$(grep -c . <<<"$NEW")" "$Z"
   read -rsn1 k; printf '\n'
   [ "${k,,}" = y ] || return
   while read -r p; do
-    p=${p#package:}; [[ $p =~ ^[A-Za-z0-9._]+$ ]] ||
-printf ' %s▸%s %s %s→ %s%s\n' "$NEON" "$FOG" "$p" "$MOSS" "$r" "$Z"
+    p=${p#package:}; [[ $p =~ ^[A-Za-z0-9._]+$ ]] || continue
+    if [ $DEMO = 1 ]; then r=Success; else r=$(su -c "pm uninstall $p" 2>&1 | tail -1); fi
+    printf ' %s▸%s %s %s→ %s%s\n' "$NEON" "$FOG" "$p" "$MOSS" "$r" "$Z"
   done <<<"$NEW"
   NEW=; : > "$D/installed_new.txt"
 }
@@ -473,7 +476,6 @@ if [ $ROOT_OK = 0 ]; then
   printf '\n %s! chưa thấy root — mở Magisk/KernelSU và cấp quyền cho Termux.%s\n %sVẫn thử tiếp sau 6s · bấm q để thoát%s\n' "$AMB" "$Z" "$FOG" "$Z"
   read -rsn1 -t 6 k; [ "${k,,}" = q ] && exit 0
 fi
-sleep 0.5
 ask start || exit 0
 if [ $MODE = std ]; then build_std $CNT; else build_custom "${LINKS[@]}"; fi
 snap
@@ -482,6 +484,8 @@ termux-wake-lock 2>/dev/null
 live $(seq 1 $N)
 after
 menu
-printf '\n %s◆ bye · SNBDG chúc bạn chill cả ngày%s\n\n' "$NEON" "$Z"
+printf '\n %s◆ bye · SNBDG chúc bạn chill cả ngày%s\n' "$NEON" "$Z"
+[ -s "$D/err.log" ] && printf ' %s▸ có cảnh báo ẩn: ~/apk/err.log%s\n' "$FOG" "$Z"
+printf '\n'
 EOF
 bash ~/apk/run.sh "$@"
