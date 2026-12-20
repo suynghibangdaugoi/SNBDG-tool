@@ -1,5 +1,5 @@
 -- =====================================================================
---  hoanhub v1.1  |  [FPS] Đấu trường Pixel
+--  hoanhub v1.2  |  [FPS] Đấu trường Pixel
 --  ESP + Tracer (fallback mobile) + Định vị + Aimbot + Fly/Jump/Speed
 -- =====================================================================
 
@@ -183,6 +183,7 @@ local sidebarCollapsed = false
 local minimized = false
 local normalSize = UDim2.new(0, 600, 0, 400)
 local floatBtn = nil
+local flyPanel = nil
 local allCards = {}
 
 local searchBox = Instance.new("TextBox")
@@ -591,7 +592,7 @@ addToggle(pageESP, "Bật ESP", "Hiển thị khung người chơi", "ESP", fals
 addToggle(pageESP, "Tên người chơi", "Hiện tên phía trên khung", "ESPName", true)
 addToggle(pageESP, "Thanh máu", "Hiện thanh máu bên trái khung", "ESPHealth", true)
 addToggle(pageESP, "Khoảng cách", "Hiện khoảng cách dưới khung", "ESPDistance", true)
-addToggle(pageESP, "Đường chỉ (Tracer)", "Vẽ đường từ tâm màn hình tới người chơi", "ESPTracer", true)
+addToggle(pageESP, "Đường chỉ (Tracer)", "Vẽ đường từ đáy màn hình tới người chơi", "ESPTracer", true)
 addToggle(pageESP, "Bỏ qua đồng đội", "Không hiện ESP đồng đội", "ESPTeamCheck", true)
 
 local pageLocator = createTab("locator", "⌖", "Định vị")
@@ -610,18 +611,42 @@ addToggle(pageAimbot, "Chỉ aim khi giữ chuột phải", "Giữ chuột phả
 addToggle(pageAimbot, "Hiện vòng FOV", "Vẽ vòng tròn FOV quanh tâm", "AimbotFOVCircle", false)
 
 local pageMove = createTab("move", "✈", "Di chuyển")
-addToggle(pageMove, "Bay (Fly)", "Bật chế độ bay — dùng nút ↑↓ trên màn hình", "Fly", false)
-addSlider(pageMove, "Tốc độ bay", "Tốc độ di chuyển khi bay", "FlySpeed", 20, 200, 60, "", 0)
-addToggle(pageMove, "Nhảy cao", "Tăng lực nhảy", "JumpPower", false)
-addSlider(pageMove, "Lực nhảy", "Giá trị JumpPower", "JumpPowerValue", 50, 300, 120, "", 0)
-addToggle(pageMove, "Đi nhanh", "Tăng tốc độ chạy", "Speed", false)
-addSlider(pageMove, "Tốc độ chạy", "Giá trị WalkSpeed", "SpeedValue", 16, 200, 60, "", 0)
+addToggle(pageMove, "Bay (Fly)", "Bật bay — dùng nút ▲▼ trên màn hình", "Fly", false, function(v)
+    if flyPanel then flyPanel.Visible = v end
+end)
+addSlider(pageMove, "Tốc độ bay", "Tốc độ lên/xuống khi bay", "FlySpeed", 20, 200, 60, "", 0)
+addToggle(pageMove, "Nhảy cao", "Tăng lực nhảy", "JumpPower", false, function(v)
+    local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+    if hum then
+        hum.UseJumpPower = true
+        hum.JumpPower = v and Config.JumpPowerValue or 50
+    end
+end)
+addSlider(pageMove, "Lực nhảy", "Giá trị JumpPower", "JumpPowerValue", 50, 300, 120, "", 0, function(v)
+    if Config.JumpPower then
+        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        if hum then
+            hum.UseJumpPower = true
+            hum.JumpPower = v
+        end
+    end
+end)
+addToggle(pageMove, "Đi nhanh", "Tăng tốc độ chạy", "Speed", false, function(v)
+    local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+    if hum then hum.WalkSpeed = v and Config.SpeedValue or 16 end
+end)
+addSlider(pageMove, "Tốc độ chạy", "Giá trị WalkSpeed", "SpeedValue", 16, 200, 60, "", 0, function(v)
+    if Config.Speed then
+        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        if hum then hum.WalkSpeed = v end
+    end
+end)
 
 local pageSettings = createTab("settings", "⚙", "Cài đặt")
 addToggle(pageSettings, "Nút nổi", "Hiện nút tròn bên phải màn hình", "ShowFloat", true, function(v)
     if floatBtn then floatBtn.Visible = v end
 end)
-addLabel(pageSettings, "hoanhub v1.1 — [FPS] Đấu trường Pixel.\nPhím tắt ẩn/hiện menu: RightShift.")
+addLabel(pageSettings, "hoanhub v1.2 — [FPS] Đấu trường Pixel.\nPhím tắt ẩn/hiện menu: RightShift.")
 
 selectTab("esp")
 
@@ -642,10 +667,11 @@ local fStroke = Instance.new("UIStroke"); fStroke.Color = COLORS.accent; fStroke
 floatBtn.Visible = Config.ShowFloat
 floatBtn.MouseButton1Click:Connect(function() main.Visible = not main.Visible end)
 
--- ============================ FLY BUTTONS ============================
-local flyPanel = Instance.new("Frame")
+-- ============================ FLY PANEL ==============================
+flyPanel = Instance.new("Frame")
+flyPanel.Name = "FlyPanel"
 flyPanel.Size = UDim2.new(0, 56, 0, 180)
-flyPanel.Position = UDim2.new(1, -70, 1, -240)
+flyPanel.Position = UDim2.new(1, -70, 1, -250)
 flyPanel.BackgroundTransparency = 1
 flyPanel.Visible = false
 flyPanel.Parent = gui
@@ -674,7 +700,598 @@ flyDown.AutoButtonColor = false
 flyDown.Parent = flyPanel
 local fdc = Instance.new("UICorner"); fdc.CornerRadius = UDim.new(0, 12); fdc.Parent = flyDown
 
-local flyState = {up = false, down = false}
+local flyHeld = {up = false, down = false}
 
-local function bindHold(btn, key)
-    btn.InputBegan:Connect
+flyUp.MouseButton1Down:Connect(function() flyHeld.up = true end)
+flyUp.MouseButton1Up:Connect(function() flyHeld.up = false end)
+flyUp.MouseLeave:Connect(function() flyHeld.up = false end)
+flyDown.MouseButton1Down:Connect(function() flyHeld.down = true end)
+flyDown.MouseButton1Up:Connect(function() flyHeld.down = false end)
+flyDown.MouseLeave:Connect(function() flyHeld.down = false end)
+
+-- ============================ COMPASS / LOCATOR =====================
+local compass = Instance.new("Frame")
+compass.Size = UDim2.new(0, 64, 0, 64)
+compass.Position = UDim2.new(0.5, -32, 1, -130)
+compass.BackgroundColor3 = COLORS.header
+compass.BackgroundTransparency = 0.15
+compass.BorderSizePixel = 0
+compass.Visible = false
+compass.Parent = gui
+local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(1, 0); cc.Parent = compass
+local cstroke = Instance.new("UIStroke"); cstroke.Color = COLORS.accent; cstroke.Thickness = 1.2; cstroke.Transparency = 0.3; cstroke.Parent = compass
+
+local arrow = Instance.new("TextLabel")
+arrow.Size = UDim2.new(0, 40, 0, 40)
+arrow.Position = UDim2.new(0.5, -20, 0.5, -20)
+arrow.BackgroundTransparency = 1
+arrow.Text = "▲"
+arrow.TextColor3 = COLORS.accent
+arrow.Font = Enum.Font.GothamBold
+arrow.TextSize = 26
+arrow.Rotation = 0
+arrow.Parent = compass
+
+local compassInfo = Instance.new("TextLabel")
+compassInfo.Size = UDim2.new(0, 220, 0, 20)
+compassInfo.Position = UDim2.new(0.5, -110, 1, 6)
+compassInfo.BackgroundTransparency = 1
+compassInfo.Text = ""
+compassInfo.TextColor3 = COLORS.text
+compassInfo.Font = Enum.Font.GothamMedium
+compassInfo.TextSize = 13
+compassInfo.TextStrokeTransparency = 0.5
+compassInfo.TextXAlignment = Enum.TextXAlignment.Center
+compassInfo.Parent = compass
+
+local locatorList = Instance.new("Frame")
+locatorList.Size = UDim2.new(0, 210, 0, 105)
+locatorList.Position = UDim2.new(0, 14, 0, 70)
+locatorList.BackgroundTransparency = 1
+locatorList.Visible = false
+locatorList.Parent = gui
+
+local locatorRows = {}
+for i = 1, 5 do
+    local row = Instance.new("TextLabel")
+    row.Size = UDim2.new(1, 0, 0, 20)
+    row.Position = UDim2.new(0, 0, 0, (i - 1) * 20)
+    row.BackgroundTransparency = 1
+    row.Text = ""
+    row.TextColor3 = COLORS.text
+    row.Font = Enum.Font.GothamMedium
+    row.TextSize = 13
+    row.TextXAlignment = Enum.TextXAlignment.Left
+    row.TextStrokeTransparency = 0.5
+    row.Visible = false
+    row.Parent = locatorList
+    locatorRows[i] = row
+end
+
+-- ============================ ESP SYSTEM =============================
+local function testDrawing(kind)
+    if not Drawing then return false end
+    local ok, obj = pcall(Drawing.new, kind)
+    if ok and obj then
+        pcall(function() obj:Remove() end)
+        return true
+    end
+    return false
+end
+
+local hasDrawing = testDrawing("Square") and testDrawing("Text") and testDrawing("Line")
+local espGui = nil
+if not hasDrawing then
+    espGui = Instance.new("ScreenGui")
+    espGui.Name = "hoanhub_esp"
+    espGui.IgnoreGuiInset = true
+    espGui.ResetOnSpawn = false
+    espGui.DisplayOrder = 998
+    espGui.Parent = guiParent
+end
+
+local esp = {}
+
+local function ensureESP(plr)
+    if esp[plr] then return esp[plr] end
+    local t = {}
+    if hasDrawing then
+        t.box = Drawing.new("Square")
+        t.box.Thickness = 1.5
+        t.box.Filled = false
+        t.box.Color = COLORS.accent
+        t.box.Transparency = 1
+        t.box.Visible = false
+
+        t.name = Drawing.new("Text")
+        t.name.Size = 13
+        t.name.Center = true
+        t.name.Outline = true
+        t.name.OutlineColor = Color3.new(0, 0, 0)
+        t.name.Color = COLORS.text
+        t.name.Transparency = 1
+        t.name.Visible = false
+
+        t.dist = Drawing.new("Text")
+        t.dist.Size = 12
+        t.dist.Center = true
+        t.dist.Outline = true
+        t.dist.OutlineColor = Color3.new(0, 0, 0)
+        t.dist.Color = COLORS.accent
+        t.dist.Transparency = 1
+        t.dist.Visible = false
+
+        t.healthBg = Drawing.new("Square")
+        t.healthBg.Filled = true
+        t.healthBg.Color = Color3.fromRGB(40, 40, 40)
+        t.healthBg.Transparency = 1
+        t.healthBg.Visible = false
+
+        t.health = Drawing.new("Square")
+        t.health.Filled = true
+        t.health.Color = COLORS.green
+        t.health.Transparency = 1
+        t.health.Visible = false
+
+        t.tracer = Drawing.new("Line")
+        t.tracer.Thickness = 1
+        t.tracer.Color = COLORS.tracer
+        t.tracer.Transparency = 1
+        t.tracer.Visible = false
+    else
+        t.box = Instance.new("Frame")
+        t.box.BackgroundTransparency = 1
+        t.box.BorderSizePixel = 0
+        t.box.Visible = false
+        t.box.Parent = espGui
+        local stroke = Instance.new("UIStroke")
+        stroke.Color = COLORS.accent
+        stroke.Thickness = 1.5
+        stroke.Parent = t.box
+
+        t.name = Instance.new("TextLabel")
+        t.name.BackgroundTransparency = 1
+        t.name.TextColor3 = COLORS.text
+        t.name.Font = Enum.Font.GothamBold
+        t.name.TextSize = 13
+        t.name.TextStrokeTransparency = 0.4
+        t.name.Visible = false
+        t.name.Parent = espGui
+
+        t.dist = Instance.new("TextLabel")
+        t.dist.BackgroundTransparency = 1
+        t.dist.TextColor3 = COLORS.accent
+        t.dist.Font = Enum.Font.Gotham
+        t.dist.TextSize = 12
+        t.dist.TextStrokeTransparency = 0.4
+        t.dist.Visible = false
+        t.dist.Parent = espGui
+
+        t.healthBg = Instance.new("Frame")
+        t.healthBg.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+        t.healthBg.BorderSizePixel = 0
+        t.healthBg.Visible = false
+        t.healthBg.Parent = espGui
+
+        t.health = Instance.new("Frame")
+        t.health.BackgroundColor3 = COLORS.green
+        t.health.BorderSizePixel = 0
+        t.health.Visible = false
+        t.health.Parent = espGui
+
+        t.tracer = Instance.new("Frame")
+        t.tracer.AnchorPoint = Vector2.new(0, 0.5)
+        t.tracer.BackgroundColor3 = COLORS.tracer
+        t.tracer.BorderSizePixel = 0
+        t.tracer.Visible = false
+        t.tracer.Parent = espGui
+    end
+    esp[plr] = t
+    return t
+end
+
+local function hideESP(t)
+    if not t then return end
+    for _, k in ipairs({"box", "name", "dist", "healthBg", "health", "tracer"}) do
+        if t[k] then t[k].Visible = false end
+    end
+end
+
+local function updateESP(t, plr, hrp, hum, cam)
+    local headPos = hrp.Position + Vector3.new(0, 2.6, 0)
+    local feetPos = hrp.Position - Vector3.new(0, 2.6, 0)
+    local headS, onHead = cam:WorldToViewportPoint(headPos)
+    local feetS, onFeet = cam:WorldToViewportPoint(feetPos)
+    if not (onHead and onFeet and headS.Z > 0 and feetS.Z > 0) then
+        hideESP(t)
+        return
+    end
+    local h = math.abs(feetS.Y - headS.Y)
+    if h < 6 then h = 6 end
+    local w = h * 0.55
+    local x = headS.X - w * 0.5
+    local y = headS.Y
+    local dist = (hrp.Position - cam.CFrame.Position).Magnitude
+    local hpFrac = 0
+    if hum.MaxHealth > 0 then
+        hpFrac = math.clamp(hum.Health / hum.MaxHealth, 0, 1)
+    end
+    local nameText = plr.DisplayName
+
+    local vp = cam.ViewportSize
+    local origin = Vector2.new(vp.X * 0.5, vp.Y)
+
+    if hasDrawing then
+        t.box.Visible = true
+        t.box.Position = Vector2.new(x, y)
+        t.box.Size = Vector2.new(w, h)
+
+        if Config.ESPName then
+            t.name.Visible = true
+            t.name.Text = nameText
+            t.name.Position = Vector2.new(x + w * 0.5, y - 16)
+        else
+            t.name.Visible = false
+        end
+
+        if Config.ESPDistance then
+            t.dist.Visible = true
+            t.dist.Text = string.format("%dm", math.floor(dist + 0.5))
+            t.dist.Position = Vector2.new(x + w * 0.5, y + h + 2)
+        else
+            t.dist.Visible = false
+        end
+
+        if Config.ESPHealth then
+            local bx = x - 6
+            t.healthBg.Visible = true
+            t.healthBg.Position = Vector2.new(bx, y)
+            t.healthBg.Size = Vector2.new(3, h)
+            t.health.Visible = true
+            t.health.Position = Vector2.new(bx, y + h * (1 - hpFrac))
+            t.health.Size = Vector2.new(3, h * hpFrac)
+        else
+            t.healthBg.Visible = false
+            t.health.Visible = false
+        end
+
+        if Config.ESPTracer then
+            t.tracer.Visible = true
+            t.tracer.From = origin
+            t.tracer.To = Vector2.new(headS.X, headS.Y)
+        else
+            t.tracer.Visible = false
+        end
+    else
+        t.box.Visible = true
+        t.box.Position = UDim2.new(0, x, 0, y)
+        t.box.Size = UDim2.new(0, w, 0, h)
+
+        if Config.ESPName then
+            t.name.Visible = true
+            t.name.Text = nameText
+            t.name.Size = UDim2.new(0, 160, 0, 16)
+            t.name.Position = UDim2.new(0, x + w * 0.5 - 80, 0, y - 18)
+            t.name.TextXAlignment = Enum.TextXAlignment.Center
+        else
+            t.name.Visible = false
+        end
+
+        if Config.ESPDistance then
+            t.dist.Visible = true
+            t.dist.Text = string.format("%dm", math.floor(dist + 0.5))
+            t.dist.Size = UDim2.new(0, 80, 0, 14)
+            t.dist.Position = UDim2.new(0, x + w * 0.5 - 40, 0, y + h + 2)
+            t.dist.TextXAlignment = Enum.TextXAlignment.Center
+        else
+            t.dist.Visible = false
+        end
+
+        if Config.ESPHealth then
+            local bx = x - 6
+            t.healthBg.Visible = true
+            t.healthBg.Position = UDim2.new(0, bx, 0, y)
+            t.healthBg.Size = UDim2.new(0, 3, 0, h)
+            t.health.Visible = true
+            t.health.Position = UDim2.new(0, bx, 0, y + h * (1 - hpFrac))
+            t.health.Size = UDim2.new(0, 3, 0, h * hpFrac)
+        else
+            t.healthBg.Visible = false
+            t.health.Visible = false
+        end
+
+        if Config.ESPTracer then
+            local target = Vector2.new(headS.X, headS.Y)
+            local delta = target - origin
+            local length = delta.Magnitude
+            if length > 1 then
+                t.tracer.Visible = true
+                t.tracer.Position = UDim2.new(0, origin.X, 0, origin.Y)
+                t.tracer.Size = UDim2.new(0, length, 0, 2)
+                t.tracer.Rotation = math.deg(math.atan2(delta.Y, delta.X))
+            else
+                t.tracer.Visible = false
+            end
+        else
+            t.tracer.Visible = false
+        end
+    end
+end
+
+-- ============================ FOV CIRCLE ============================
+local fovCircle = nil
+if testDrawing("Circle") then
+    fovCircle = Drawing.new("Circle")
+    fovCircle.Thickness = 1.5
+    fovCircle.Color = COLORS.accent
+    fovCircle.Transparency = 0.6
+    fovCircle.Filled = false
+    fovCircle.Visible = false
+end
+
+-- ============================ AIMBOT ================================
+local function getAimbotTarget(cam, range, fov, teamCheck)
+    local camPos = cam.CFrame.Position
+    local camLook = cam.CFrame.LookVector
+    local best = nil
+    local bestAngle = math.huge
+    local halfFov = fov * 0.5
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer then
+            local char = plr.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if hrp and hum and hum.Health > 0 then
+                local skip = false
+                if teamCheck and plr.Team ~= nil and LocalPlayer.Team ~= nil and plr.Team == LocalPlayer.Team then
+                    skip = true
+                end
+                if not skip then
+                    local targetPos = hrp.Position + Vector3.new(0, 1.5, 0)
+                    local delta = targetPos - camPos
+                    local dist = delta.Magnitude
+                    if dist <= range and dist > 0.1 then
+                        local dot = camLook:Dot(delta.Unit)
+                        local angle = math.deg(math.acos(math.clamp(dot, -1, 1)))
+                        if angle <= halfFov and angle < bestAngle then
+                            bestAngle = angle
+                            best = {plr = plr, pos = targetPos}
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+
+-- ============================ MAIN LOOP =============================
+local renderConn = RunService.RenderStepped:Connect(function(dt)
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+
+    -- ESP
+    if Config.ESP then
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LocalPlayer then
+                local char = plr.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                local t = esp[plr]
+                local visible = false
+                if hrp and hum and hum.Health > 0 then
+                    if not (Config.ESPTeamCheck and plr.Team ~= nil and LocalPlayer.Team ~= nil and plr.Team == LocalPlayer.Team) then
+                        visible = true
+                    end
+                end
+                if visible then
+                    if not t then t = ensureESP(plr) end
+                    updateESP(t, plr, hrp, hum, cam)
+                else
+                    if t then hideESP(t) end
+                end
+            end
+        end
+    else
+        for _, t in pairs(esp) do
+            hideESP(t)
+        end
+    end
+
+    -- Locator
+    if Config.Locator then
+        local entries = {}
+        local nearest = nil
+        local nearestDist = math.huge
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LocalPlayer then
+                local char = plr.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if hrp and hum and hum.Health > 0 then
+                    if not (Config.LocatorTeamCheck and plr.Team ~= nil and LocalPlayer.Team ~= nil and plr.Team == LocalPlayer.Team) then
+                        local d = (hrp.Position - cam.CFrame.Position).Magnitude
+                        entries[#entries + 1] = {plr = plr, dist = d, pos = hrp.Position}
+                        if d < nearestDist then
+                            nearestDist = d
+                            nearest = {plr = plr, dist = d, pos = hrp.Position}
+                        end
+                    end
+                end
+            end
+        end
+
+        if Config.LocatorCompass then
+            compass.Visible = true
+            if nearest then
+                local to = nearest.pos - cam.CFrame.Position
+                local flatTo = Vector3.new(to.X, 0, to.Z)
+                local look = cam.CFrame.LookVector
+                local right = cam.CFrame.RightVector
+                local flatLook = Vector3.new(look.X, 0, look.Z)
+                local flatRight = Vector3.new(right.X, 0, right.Z)
+                if flatTo.Magnitude > 0.01 and flatLook.Magnitude > 0.01 and flatRight.Magnitude > 0.01 then
+                    flatTo = flatTo.Unit
+                    flatLook = flatLook.Unit
+                    flatRight = flatRight.Unit
+                    local xcomp = flatTo:Dot(flatRight)
+                    local ycomp = flatTo:Dot(flatLook)
+                    local ang = math.deg(math.atan2(xcomp, ycomp))
+                    arrow.Rotation = ang
+                end
+                compassInfo.Text = string.format("%s • %dm", nearest.plr.DisplayName, math.floor(nearest.dist + 0.5))
+            else
+                arrow.Rotation = 0
+                compassInfo.Text = "Không có người chơi"
+            end
+        else
+            compass.Visible = false
+        end
+
+        if Config.LocatorList then
+            locatorList.Visible = true
+            table.sort(entries, function(a, b) return a.dist < b.dist end)
+            for i = 1, 5 do
+                local row = locatorRows[i]
+                local e = entries[i]
+                if e then
+                    row.Visible = true
+                    row.Text = string.format("%d. %s — %dm", i, e.plr.DisplayName, math.floor(e.dist + 0.5))
+                else
+                    row.Visible = false
+                end
+            end
+        else
+            locatorList.Visible = false
+        end
+    else
+        compass.Visible = false
+        locatorList.Visible = false
+    end
+
+    -- Aimbot
+    if Config.Aimbot then
+        local canAim = true
+        if Config.AimbotRightClickOnly then
+            canAim = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+        end
+        if canAim then
+            local target = getAimbotTarget(cam, Config.AimbotRange, Config.AimbotFOV, Config.AimbotTeamCheck)
+            if target then
+                local desired = CFrame.new(cam.CFrame.Position, target.pos)
+                local alpha = math.clamp(Config.AimbotSmooth * dt * 60, 0.01, 1)
+                cam.CFrame = cam.CFrame:Lerp(desired, alpha)
+            end
+        end
+    end
+
+    -- FOV circle
+    if fovCircle then
+        if Config.Aimbot and Config.AimbotFOVCircle then
+            fovCircle.Visible = true
+            fovCircle.Position = Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
+            local half = math.rad(Config.AimbotFOV * 0.5)
+            local camHalf = math.rad(cam.FieldOfView * 0.5)
+            local radius = (math.tan(half) / math.tan(camHalf)) * (cam.ViewportSize.Y * 0.5)
+            fovCircle.Radius = math.max(radius, 8)
+        else
+            fovCircle.Visible = false
+        end
+    end
+end)
+addCleanup(function() renderConn:Disconnect() end)
+
+-- ============================ MOVEMENT LOOP ==========================
+local moveConn = RunService.Heartbeat:Connect(function(dt)
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not (hrp and hum) then return end
+
+    -- Fly
+    if Config.Fly then
+        local v = hrp.AssemblyLinearVelocity or hrp.Velocity
+        local yVel = 0
+        if flyHeld.up then
+            yVel = Config.FlySpeed
+        elseif flyHeld.down then
+            yVel = -Config.FlySpeed
+        end
+        hrp.AssemblyLinearVelocity = Vector3.new(v.X, yVel, v.Z)
+    end
+end)
+addCleanup(function() moveConn:Disconnect() end)
+
+-- Áp dụng WalkSpeed / JumpPower khi nhân vật hồi sinh
+local function applyMoveToChar(char)
+    local hum = char and char:WaitForChild("Humanoid", 5)
+    if not hum then return end
+    if Config.Speed then
+        hum.WalkSpeed = Config.SpeedValue
+    else
+        hum.WalkSpeed = 16
+    end
+    if Config.JumpPower then
+        hum.UseJumpPower = true
+        hum.JumpPower = Config.JumpPowerValue
+    end
+end
+
+LocalPlayer.CharacterAdded:Connect(function(char)
+    task.wait(0.2)
+    applyMoveToChar(char)
+end)
+if LocalPlayer.Character then
+    applyMoveToChar(LocalPlayer.Character)
+end
+
+-- ============================ KEYBIND ===============================
+local inputConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        main.Visible = not main.Visible
+    end
+end)
+addCleanup(function() inputConn:Disconnect() end)
+
+-- ============================ CLEANUP PLAYER ========================
+local removeConn = Players.PlayerRemoving:Connect(function(plr)
+    local t = esp[plr]
+    if t then
+        for _, v in pairs(t) do
+            if type(v) == "userdata" or type(v) == "table" then
+                pcall(function() v:Remove() end)
+            elseif typeof(v) == "Instance" then
+                v:Destroy()
+            end
+        end
+        esp[plr] = nil
+    end
+end)
+addCleanup(function() removeConn:Disconnect() end)
+
+-- ============================ REGISTER CLEANUP ======================
+addCleanup(function()
+    pcall(function() gui:Destroy() end)
+    if espGui then pcall(function() espGui:Destroy() end) end
+    if hasDrawing then
+        for _, t in pairs(esp) do
+            for _, v in pairs(t) do
+                if type(v) == "userdata" or type(v) == "table" then
+                    pcall(function() v:Remove() end)
+                end
+            end
+        end
+        if fovCircle then pcall(function() fovCircle:Remove() end) end
+    end
+end)
+
+if type(getgenv) == "function" then
+    getgenv().hoanhub_cleanup = function()
+        for i = #cleanupTasks, 1, -1 do
+            pcall(cleanupTasks[i])
+        end
+    end
+end
+
+print("[hoanhub v1.2] Đã tải. Bấm nút H để ẩn/hiện menu.")
