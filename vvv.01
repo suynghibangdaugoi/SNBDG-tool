@@ -1,0 +1,1202 @@
+-- =====================================================================
+--  hoanhub  |  [FPS] Đấu trường Pixel
+--  Menu tiện ích: ESP người chơi, Định vị, Aimbot trong phạm vi
+--  Cấu trúc menu: header + sidebar + card toggle (giống hub hiện đại)
+-- =====================================================================
+
+-- Dọn script cũ nếu chạy lại
+if type(getgenv) == "function" and getgenv().hoanhub_cleanup then
+    pcall(getgenv().hoanhub_cleanup)
+    getgenv().hoanhub_cleanup = nil
+end
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local LocalPlayer = Players.LocalPlayer
+if not LocalPlayer then
+    repeat task.wait() until Players.LocalPlayer
+    LocalPlayer = Players.LocalPlayer
+end
+
+local function getGuiParent()
+    if type(gethui) == "function" then
+        local ok, hui = pcall(gethui)
+        if ok and hui then return hui end
+    end
+    local ok, cg = pcall(function()
+        return game:GetService("CoreGui")
+    end)
+    if ok and cg then return cg end
+    return LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local guiParent = getGuiParent()
+pcall(function()
+    for _, name in ipairs({"hoanhub_gui", "hoanhub_esp"}) do
+        local old = guiParent:FindFirstChild(name)
+        if old then old:Destroy() end
+    end
+end)
+
+local COLORS = {
+    bg = Color3.fromRGB(24, 26, 30),
+    sidebar = Color3.fromRGB(30, 33, 38),
+    header = Color3.fromRGB(28, 31, 36),
+    card = Color3.fromRGB(38, 42, 48),
+    cardHover = Color3.fromRGB(46, 51, 58),
+    accent = Color3.fromRGB(120, 170, 255),
+    accentDim = Color3.fromRGB(72, 112, 180),
+    text = Color3.fromRGB(235, 238, 242),
+    subtext = Color3.fromRGB(145, 153, 163),
+    toggleOff = Color3.fromRGB(58, 63, 70),
+    green = Color3.fromRGB(80, 220, 120),
+    red = Color3.fromRGB(230, 90, 90),
+    white = Color3.fromRGB(255, 255, 255),
+}
+
+local function tween(obj, time, props)
+    TweenService:Create(obj, TweenInfo.new(time or 0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props):Play()
+end
+
+local Config = {
+    ESP = false,
+    ESPName = true,
+    ESPHealth = true,
+    ESPDistance = true,
+    ESPTracer = false,
+    ESPTeamCheck = true,
+
+    Locator = false,
+    LocatorCompass = true,
+    LocatorList = true,
+    LocatorTeamCheck = true,
+
+    Aimbot = false,
+    AimbotRange = 200,
+    AimbotSmooth = 0.35,
+    AimbotFOV = 90,
+    AimbotTeamCheck = true,
+    AimbotRightClickOnly = false,
+    AimbotFOVCircle = false,
+
+    ShowFloat = true,
+}
+
+local cleanupTasks = {}
+local function addCleanup(fn)
+    cleanupTasks[#cleanupTasks + 1] = fn
+end
+
+-- ============================ GUI ====================================
+local gui = Instance.new("ScreenGui")
+gui.Name = "hoanhub_gui"
+gui.IgnoreGuiInset = true
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 999
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = guiParent
+
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.new(0, 600, 0, 380)
+main.Position = UDim2.new(0.5, -300, 0.5, -190)
+main.BackgroundColor3 = COLORS.bg
+main.BorderSizePixel = 0
+main.Active = true
+main.Parent = gui
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 12)
+mainCorner.Parent = main
+
+-- Header
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, 0, 0, 58)
+header.BackgroundColor3 = COLORS.header
+header.BorderSizePixel = 0
+header.Parent = main
+local headerCorner = Instance.new("UICorner")
+headerCorner.CornerRadius = UDim.new(0, 12)
+headerCorner.Parent = header
+local headerPatch = Instance.new("Frame")
+headerPatch.Size = UDim2.new(1, 0, 0, 16)
+headerPatch.Position = UDim2.new(0, 0, 1, -16)
+headerPatch.BackgroundColor3 = COLORS.header
+headerPatch.BorderSizePixel = 0
+headerPatch.ZIndex = 1
+headerPatch.Parent = header
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(0, 240, 0, 26)
+title.Position = UDim2.new(0, 18, 0, 9)
+title.BackgroundTransparency = 1
+title.Text = "hoanhub"
+title.TextColor3 = COLORS.accent
+title.Font = Enum.Font.GothamBold
+title.TextSize = 20
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.ZIndex = 2
+title.Parent = header
+
+local subtitle = Instance.new("TextLabel")
+subtitle.Size = UDim2.new(0, 240, 0, 18)
+subtitle.Position = UDim2.new(0, 18, 0, 33)
+subtitle.BackgroundTransparency = 1
+subtitle.Text = "[FPS] Đấu trường Pixel"
+subtitle.TextColor3 = COLORS.subtext
+subtitle.Font = Enum.Font.Gotham
+subtitle.TextSize = 12
+subtitle.TextXAlignment = Enum.TextXAlignment.Left
+subtitle.ZIndex = 2
+subtitle.Parent = header
+
+local dragArea = Instance.new("Frame")
+dragArea.Size = UDim2.new(1, -150, 1, 0)
+dragArea.BackgroundTransparency = 1
+dragArea.Active = true
+dragArea.ZIndex = 5
+dragArea.Parent = header
+
+local dragging = false
+local dragStart = nil
+local startPos = nil
+dragArea.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = main.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+-- Biến dùng cho callback (khai báo trước để closure thấy)
+local sidebar, content
+local sidebarCollapsed = false
+local minimized = false
+local normalSize = UDim2.new(0, 600, 0, 380)
+local floatBtn = nil
+local allCards = {}
+
+-- Search box
+local searchBox = Instance.new("TextBox")
+searchBox.Size = UDim2.new(0, 220, 0, 30)
+searchBox.Position = UDim2.new(1, -240, 0, 62)
+searchBox.BackgroundColor3 = COLORS.card
+searchBox.BorderSizePixel = 0
+searchBox.Text = ""
+searchBox.PlaceholderText = "Tìm chức năng..."
+searchBox.TextColor3 = COLORS.text
+searchBox.PlaceholderColor3 = COLORS.subtext
+searchBox.Font = Enum.Font.Gotham
+searchBox.TextSize = 13
+searchBox.ClearTextOnFocus = false
+searchBox.Visible = false
+searchBox.ZIndex = 20
+searchBox.Parent = main
+local sbCorner = Instance.new("UICorner")
+sbCorner.CornerRadius = UDim.new(0, 8)
+sbCorner.Parent = searchBox
+
+searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+    local q = string.lower(searchBox.Text)
+    for _, entry in ipairs(allCards) do
+        if q == "" or string.find(entry.title, q, 1, true) then
+            entry.card.Visible = true
+        else
+            entry.card.Visible = false
+        end
+    end
+end)
+
+local function headerButton(text, xOffset, callback)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(0, 26, 0, 26)
+    b.Position = UDim2.new(1, xOffset, 0, 16)
+    b.BackgroundTransparency = 1
+    b.Text = text
+    b.TextColor3 = COLORS.subtext
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 16
+    b.AutoButtonColor = false
+    b.ZIndex = 10
+    b.Parent = header
+    b.MouseEnter:Connect(function() b.TextColor3 = COLORS.text end)
+    b.MouseLeave:Connect(function() b.TextColor3 = COLORS.subtext end)
+    b.MouseButton1Click:Connect(callback)
+    return b
+end
+
+local function setMinimized(v)
+    minimized = v
+    if v then
+        main.Size = UDim2.new(0, 600, 0, 58)
+        if sidebar then sidebar.Visible = false end
+        if content then content.Visible = false end
+        searchBox.Visible = false
+    else
+        main.Size = normalSize
+        if sidebar then sidebar.Visible = not sidebarCollapsed end
+        if content then content.Visible = true end
+    end
+end
+
+headerButton("⌕", -128, function()
+    searchBox.Visible = not searchBox.Visible
+    if searchBox.Visible then
+        searchBox:CaptureFocus()
+    else
+        searchBox.Text = ""
+    end
+end)
+
+headerButton("—", -98, function()
+    setMinimized(not minimized)
+end)
+
+headerButton("▢", -68, function()
+    sidebarCollapsed = not sidebarCollapsed
+    if not minimized and sidebar and content then
+        sidebar.Visible = not sidebarCollapsed
+        if sidebarCollapsed then
+            content.Position = UDim2.new(0, 0, 0, 58)
+            content.Size = UDim2.new(1, 0, 1, -58)
+        else
+            content.Position = UDim2.new(0, 180, 0, 58)
+            content.Size = UDim2.new(1, -180, 1, -58)
+        end
+    end
+end)
+
+headerButton("✕", -38, function()
+    main.Visible = false
+end)
+
+-- Sidebar
+sidebar = Instance.new("Frame")
+sidebar.Name = "Sidebar"
+sidebar.Size = UDim2.new(0, 180, 1, -58)
+sidebar.Position = UDim2.new(0, 0, 0, 58)
+sidebar.BackgroundColor3 = COLORS.sidebar
+sidebar.BorderSizePixel = 0
+sidebar.Active = true
+sidebar.Parent = main
+
+local sidebarPad = Instance.new("UIPadding")
+sidebarPad.PaddingTop = UDim.new(0, 8)
+sidebarPad.PaddingBottom = UDim.new(0, 8)
+sidebarPad.PaddingLeft = UDim.new(0, 8)
+sidebarPad.PaddingRight = UDim.new(0, 8)
+sidebarPad.Parent = sidebar
+
+local sidebarLayout = Instance.new("UIListLayout")
+sidebarLayout.Padding = UDim.new(0, 4)
+sidebarLayout.SortOrder = Enum.SortOrder.LayoutOrder
+sidebarLayout.Parent = sidebar
+
+-- Content
+content = Instance.new("Frame")
+content.Name = "Content"
+content.Size = UDim2.new(1, -180, 1, -58)
+content.Position = UDim2.new(0, 180, 0, 58)
+content.BackgroundColor3 = COLORS.bg
+content.BorderSizePixel = 0
+content.Parent = main
+
+-- Tabs
+local tabs = {}
+local tabOrder = 0
+
+local function selectTab(id)
+    for tid, t in pairs(tabs) do
+        t.page.Visible = (tid == id)
+        if tid == id then
+            t.btn.BackgroundTransparency = 0
+            t.btn.BackgroundColor3 = COLORS.card
+            t.iconL.TextColor3 = COLORS.accent
+            t.labelL.TextColor3 = COLORS.text
+        else
+            t.btn.BackgroundTransparency = 1
+            t.iconL.TextColor3 = COLORS.subtext
+            t.labelL.TextColor3 = COLORS.subtext
+        end
+    end
+end
+
+local function createTab(id, icon, label)
+    tabOrder = tabOrder + 1
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 0, 38)
+    btn.BackgroundColor3 = COLORS.card
+    btn.BackgroundTransparency = 1
+    btn.Text = ""
+    btn.AutoButtonColor = false
+    btn.LayoutOrder = tabOrder
+    btn.ZIndex = 2
+    btn.Parent = sidebar
+
+    local iconL = Instance.new("TextLabel")
+    iconL.Size = UDim2.new(0, 24, 0, 24)
+    iconL.Position = UDim2.new(0, 10, 0.5, -12)
+    iconL.BackgroundTransparency = 1
+    iconL.Text = icon
+    iconL.TextColor3 = COLORS.subtext
+    iconL.Font = Enum.Font.GothamBold
+    iconL.TextSize = 16
+    iconL.Parent = btn
+
+    local labelL = Instance.new("TextLabel")
+    labelL.Size = UDim2.new(1, -44, 1, 0)
+    labelL.Position = UDim2.new(0, 40, 0, 0)
+    labelL.BackgroundTransparency = 1
+    labelL.Text = label
+    labelL.TextColor3 = COLORS.subtext
+    labelL.Font = Enum.Font.GothamMedium
+    labelL.TextSize = 13
+    labelL.TextXAlignment = Enum.TextXAlignment.Left
+    labelL.Parent = btn
+
+    local page = Instance.new("ScrollingFrame")
+    page.Size = UDim2.new(1, 0, 1, 0)
+    page.BackgroundTransparency = 1
+    page.BorderSizePixel = 0
+    page.ScrollBarThickness = 3
+    page.ScrollBarImageColor3 = COLORS.accentDim
+    page.CanvasSize = UDim2.new(0, 0, 0, 0)
+    page.Visible = false
+    page.Parent = content
+    pcall(function()
+        page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    end)
+
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 8)
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Parent = page
+
+    local pad = Instance.new("UIPadding")
+    pad.PaddingTop = UDim.new(0, 10)
+    pad.PaddingBottom = UDim.new(0, 10)
+    pad.PaddingLeft = UDim.new(0, 10)
+    pad.PaddingRight = UDim.new(0, 10)
+    pad.Parent = page
+
+    tabs[id] = {btn = btn, page = page, iconL = iconL, labelL = labelL}
+    btn.MouseButton1Click:Connect(function()
+        selectTab(id)
+    end)
+    return page
+end
+
+-- Item builders
+local layoutOrders = {}
+local function nextOrder(page)
+    layoutOrders[page] = (layoutOrders[page] or 0) + 1
+    return layoutOrders[page]
+end
+
+local function registerCard(card, titleText)
+    allCards[#allCards + 1] = {card = card, title = string.lower(titleText)}
+end
+
+local function addToggle(page, titleText, desc, key, default, onChange)
+    if Config[key] == nil then Config[key] = default end
+    local card = Instance.new("Frame")
+    card.Size = UDim2.new(1, 0, 0, 62)
+    card.BackgroundColor3 = COLORS.card
+    card.BorderSizePixel = 0
+    card.LayoutOrder = nextOrder(page)
+    card.Parent = page
+    local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 8); c.Parent = card
+
+    local titleL = Instance.new("TextLabel")
+    titleL.Size = UDim2.new(1, -70, 0, 22)
+    titleL.Position = UDim2.new(0, 14, 0, 9)
+    titleL.BackgroundTransparency = 1
+    titleL.Text = titleText
+    titleL.TextColor3 = COLORS.text
+    titleL.Font = Enum.Font.GothamMedium
+    titleL.TextSize = 14
+    titleL.TextXAlignment = Enum.TextXAlignment.Left
+    titleL.Parent = card
+
+    local descL = Instance.new("TextLabel")
+    descL.Size = UDim2.new(1, -70, 0, 18)
+    descL.Position = UDim2.new(0, 14, 0, 31)
+    descL.BackgroundTransparency = 1
+    descL.Text = desc or ""
+    descL.TextColor3 = COLORS.subtext
+    descL.Font = Enum.Font.Gotham
+    descL.TextSize = 12
+    descL.TextXAlignment = Enum.TextXAlignment.Left
+    descL.Parent = card
+
+    local switch = Instance.new("Frame")
+    switch.Size = UDim2.new(0, 46, 0, 24)
+    switch.Position = UDim2.new(1, -60, 0.5, -12)
+    switch.BackgroundColor3 = COLORS.toggleOff
+    switch.BorderSizePixel = 0
+    switch.Parent = card
+    local sc = Instance.new("UICorner"); sc.CornerRadius = UDim.new(1, 0); sc.Parent = switch
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 18, 0, 18)
+    knob.Position = UDim2.new(0, 3, 0.5, -9)
+    knob.BackgroundColor3 = COLORS.white
+    knob.BorderSizePixel = 0
+    knob.Parent = switch
+    local kc = Instance.new("UICorner"); kc.CornerRadius = UDim.new(1, 0); kc.Parent = knob
+
+    local state = Config[key]
+    local function apply(animate)
+        if animate then
+            tween(switch, 0.12, {BackgroundColor3 = state and COLORS.accent or COLORS.toggleOff})
+            tween(knob, 0.12, {Position = state and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)})
+        else
+            switch.BackgroundColor3 = state and COLORS.accent or COLORS.toggleOff
+            knob.Position = state and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
+        end
+    end
+    apply(false)
+
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 1, 0)
+    btn.BackgroundTransparency = 1
+    btn.Text = ""
+    btn.AutoButtonColor = false
+    btn.ZIndex = 2
+    btn.Parent = card
+    btn.MouseButton1Click:Connect(function()
+        state = not state
+        Config[key] = state
+        apply(true)
+        if onChange then onChange(state) end
+    end)
+    btn.MouseEnter:Connect(function() tween(card, 0.1, {BackgroundColor3 = COLORS.cardHover}) end)
+    btn.MouseLeave:Connect(function() tween(card, 0.1, {BackgroundColor3 = COLORS.card}) end)
+
+    registerCard(card, titleText)
+    return card
+end
+
+local function addSlider(page, titleText, desc, key, min, max, default, suffix, decimals, onChange)
+    if Config[key] == nil then Config[key] = default end
+    decimals = decimals or 0
+    local card = Instance.new("Frame")
+    card.Size = UDim2.new(1, 0, 0, 76)
+    card.BackgroundColor3 = COLORS.card
+    card.BorderSizePixel = 0
+    card.LayoutOrder = nextOrder(page)
+    card.Parent = page
+    local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 8); c.Parent = card
+
+    local titleL = Instance.new("TextLabel")
+    titleL.Size = UDim2.new(1, -110, 0, 22)
+    titleL.Position = UDim2.new(0, 14, 0, 8)
+    titleL.BackgroundTransparency = 1
+    titleL.Text = titleText
+    titleL.TextColor3 = COLORS.text
+    titleL.Font = Enum.Font.GothamMedium
+    titleL.TextSize = 14
+    titleL.TextXAlignment = Enum.TextXAlignment.Left
+    titleL.Parent = card
+
+    local descL = Instance.new("TextLabel")
+    descL.Size = UDim2.new(1, -110, 0, 18)
+    descL.Position = UDim2.new(0, 14, 0, 29)
+    descL.BackgroundTransparency = 1
+    descL.Text = desc or ""
+    descL.TextColor3 = COLORS.subtext
+    descL.Font = Enum.Font.Gotham
+    descL.TextSize = 12
+    descL.TextXAlignment = Enum.TextXAlignment.Left
+    descL.Parent = card
+
+    local valueL = Instance.new("TextLabel")
+    valueL.Size = UDim2.new(0, 80, 0, 22)
+    valueL.Position = UDim2.new(1, -94, 0, 8)
+    valueL.BackgroundTransparency = 1
+    valueL.Text = ""
+    valueL.TextColor3 = COLORS.accent
+    valueL.Font = Enum.Font.GothamBold
+    valueL.TextSize = 13
+    valueL.TextXAlignment = Enum.TextXAlignment.Right
+    valueL.Parent = card
+
+    local track = Instance.new("Frame")
+    track.Size = UDim2.new(1, -28, 0, 6)
+    track.Position = UDim2.new(0, 14, 1, -18)
+    track.BackgroundColor3 = COLORS.toggleOff
+    track.BorderSizePixel = 0
+    track.Active = true
+    track.Parent = card
+    local tc = Instance.new("UICorner"); tc.CornerRadius = UDim.new(1, 0); tc.Parent = track
+
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new(0, 0, 1, 0)
+    fill.BackgroundColor3 = COLORS.accent
+    fill.BorderSizePixel = 0
+    fill.Parent = track
+    local fc = Instance.new("UICorner"); fc.CornerRadius = UDim.new(1, 0); fc.Parent = fill
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 14, 0, 14)
+    knob.AnchorPoint = Vector2.new(0.5, 0.5)
+    knob.BackgroundColor3 = COLORS.white
+    knob.BorderSizePixel = 0
+    knob.Parent = track
+    local kc = Instance.new("UICorner"); kc.CornerRadius = UDim.new(1, 0); kc.Parent = knob
+
+    local function formatValue(v)
+        if decimals > 0 then
+            return string.format("%." .. decimals .. "f%s", v, suffix or "")
+        else
+            return string.format("%d%s", math.floor(v + 0.5), suffix or "")
+        end
+    end
+
+    local function setValue(v, fire)
+        v = math.clamp(v, min, max)
+        Config[key] = v
+        local rel = (max > min) and ((v - min) / (max - min)) or 0
+        fill.Size = UDim2.new(rel, 0, 1, 0)
+        knob.Position = UDim2.new(rel, 0, 0.5, 0)
+        valueL.Text = formatValue(v)
+        if fire and onChange then onChange(v) end
+    end
+    setValue(Config[key], false)
+
+    local sDragging = false
+    local function fromX(px)
+        if track.AbsoluteSize.X <= 0 then return end
+        local rel = math.clamp((px - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+        setValue(min + (max - min) * rel, true)
+    end
+    track.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            sDragging = true
+            fromX(input.Position.X)
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if sDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            fromX(input.Position.X)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            sDragging = false
+        end
+    end)
+
+    registerCard(card, titleText)
+    return card
+end
+
+local function addLabel(page, text)
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, 0, 0, 44)
+    lbl.BackgroundColor3 = COLORS.card
+    lbl.BorderSizePixel = 0
+    lbl.Text = text
+    lbl.TextColor3 = COLORS.subtext
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextSize = 12
+    lbl.TextWrapped = true
+    lbl.LayoutOrder = nextOrder(page)
+    lbl.Parent = page
+    local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 8); c.Parent = lbl
+    registerCard(lbl, text)
+    return lbl
+end
+
+-- ============================ TABS ===================================
+local pageESP = createTab("esp", "◉", "ESP")
+addToggle(pageESP, "Bật ESP", "Hiển thị khung người chơi", "ESP", false)
+addToggle(pageESP, "Tên người chơi", "Hiện tên phía trên khung", "ESPName", true)
+addToggle(pageESP, "Thanh máu", "Hiện thanh máu bên trái khung", "ESPHealth", true)
+addToggle(pageESP, "Khoảng cách", "Hiện khoảng cách dưới khung", "ESPDistance", true)
+addToggle(pageESP, "Đường chỉ (Tracer)", "Vẽ đường từ đáy màn hình tới người chơi", "ESPTracer", false)
+addToggle(pageESP, "Bỏ qua đồng đội", "Không hiện ESP đồng đội", "ESPTeamCheck", true)
+
+local pageLocator = createTab("locator", "⌖", "Định vị")
+addToggle(pageLocator, "Bật định vị", "Bật la bàn và danh sách khoảng cách", "Locator", false)
+addToggle(pageLocator, "La bàn", "Mũi tên chỉ hướng người gần nhất", "LocatorCompass", true)
+addToggle(pageLocator, "Danh sách khoảng cách", "Liệt kê 5 người gần nhất", "LocatorList", true)
+addToggle(pageLocator, "Bỏ qua đồng đội", "Không tính đồng đội", "LocatorTeamCheck", true)
+
+local pageAimbot = createTab("aimbot", "◎", "Aimbot")
+addToggle(pageAimbot, "Bật Aimbot", "Tự động ngắm người chơi trong phạm vi", "Aimbot", false)
+addSlider(pageAimbot, "Phạm vi (studs)", "Bán kính tìm mục tiêu", "AimbotRange", 50, 500, 200, "m", 0)
+addSlider(pageAimbot, "Góc FOV (°)", "Tổng góc quét quanh tâm ngắm", "AimbotFOV", 10, 180, 90, "°", 0)
+addSlider(pageAimbot, "Độ mượt", "Càng nhỏ càng mượt", "AimbotSmooth", 0.05, 1, 0.35, "", 2)
+addToggle(pageAimbot, "Bỏ qua đồng đội", "Không aim đồng đội", "AimbotTeamCheck", true)
+addToggle(pageAimbot, "Chỉ aim khi giữ chuột phải", "Giữ chuột phải mới aim", "AimbotRightClickOnly", false)
+addToggle(pageAimbot, "Hiện vòng FOV", "Vẽ vòng tròn FOV quanh tâm", "AimbotFOVCircle", false)
+
+local pageSettings = createTab("settings", "⚙", "Cài đặt")
+addToggle(pageSettings, "Nút nổi", "Hiện nút tròn bên phải màn hình", "ShowFloat", true, function(v)
+    if floatBtn then floatBtn.Visible = v end
+end)
+addLabel(pageSettings, "hoanhub v1.0 — menu tiện ích cá nhân cho [FPS] Đấu trường Pixel.\nPhím tắt ẩn/hiện menu: RightShift.")
+
+selectTab("esp")
+
+-- Floating button
+floatBtn = Instance.new("TextButton")
+floatBtn.Name = "FloatButton"
+floatBtn.Size = UDim2.new(0, 50, 0, 50)
+floatBtn.Position = UDim2.new(1, -66, 0.5, -25)
+floatBtn.BackgroundColor3 = COLORS.header
+floatBtn.Text = "H"
+floatBtn.TextColor3 = COLORS.accent
+floatBtn.Font = Enum.Font.GothamBold
+floatBtn.TextSize = 20
+floatBtn.AutoButtonColor = false
+floatBtn.Parent = gui
+local fCorner = Instance.new("UICorner"); fCorner.CornerRadius = UDim.new(1, 0); fCorner.Parent = floatBtn
+local fStroke = Instance.new("UIStroke"); fStroke.Color = COLORS.accent; fStroke.Thickness = 1.5; fStroke.Transparency = 0.3; fStroke.Parent = floatBtn
+floatBtn.Visible = Config.ShowFloat
+floatBtn.MouseButton1Click:Connect(function()
+    main.Visible = not main.Visible
+end)
+
+-- ============================ COMPASS / LOCATOR =====================
+local compass = Instance.new("Frame")
+compass.Size = UDim2.new(0, 64, 0, 64)
+compass.Position = UDim2.new(0.5, -32, 1, -130)
+compass.BackgroundColor3 = COLORS.header
+compass.BackgroundTransparency = 0.15
+compass.BorderSizePixel = 0
+compass.Visible = false
+compass.Parent = gui
+local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(1, 0); cc.Parent = compass
+local cstroke = Instance.new("UIStroke"); cstroke.Color = COLORS.accent; cstroke.Thickness = 1.2; cstroke.Transparency = 0.3; cstroke.Parent = compass
+
+local arrow = Instance.new("TextLabel")
+arrow.Size = UDim2.new(0, 40, 0, 40)
+arrow.Position = UDim2.new(0.5, -20, 0.5, -20)
+arrow.BackgroundTransparency = 1
+arrow.Text = "▲"
+arrow.TextColor3 = COLORS.accent
+arrow.Font = Enum.Font.GothamBold
+arrow.TextSize = 26
+arrow.Rotation = 0
+arrow.Parent = compass
+
+local compassInfo = Instance.new("TextLabel")
+compassInfo.Size = UDim2.new(0, 220, 0, 20)
+compassInfo.Position = UDim2.new(0.5, -110, 1, 6)
+compassInfo.BackgroundTransparency = 1
+compassInfo.Text = ""
+compassInfo.TextColor3 = COLORS.text
+compassInfo.Font = Enum.Font.GothamMedium
+compassInfo.TextSize = 13
+compassInfo.TextStrokeTransparency = 0.5
+compassInfo.TextXAlignment = Enum.TextXAlignment.Center
+compassInfo.Parent = compass
+
+local locatorList = Instance.new("Frame")
+locatorList.Size = UDim2.new(0, 210, 0, 105)
+locatorList.Position = UDim2.new(0, 14, 0, 70)
+locatorList.BackgroundTransparency = 1
+locatorList.Visible = false
+locatorList.Parent = gui
+
+local locatorRows = {}
+for i = 1, 5 do
+    local row = Instance.new("TextLabel")
+    row.Size = UDim2.new(1, 0, 0, 20)
+    row.Position = UDim2.new(0, 0, 0, (i - 1) * 20)
+    row.BackgroundTransparency = 1
+    row.Text = ""
+    row.TextColor3 = COLORS.text
+    row.Font = Enum.Font.GothamMedium
+    row.TextSize = 13
+    row.TextXAlignment = Enum.TextXAlignment.Left
+    row.TextStrokeTransparency = 0.5
+    row.Visible = false
+    row.Parent = locatorList
+    locatorRows[i] = row
+end
+
+-- ============================ ESP SYSTEM =============================
+local function testDrawing(kind)
+    if not Drawing then return false end
+    local ok, obj = pcall(Drawing.new, kind)
+    if ok and obj then
+        pcall(function() obj:Remove() end)
+        return true
+    end
+    return false
+end
+
+local hasDrawing = testDrawing("Square") and testDrawing("Text") and testDrawing("Line")
+local espGui = nil
+if not hasDrawing then
+    espGui = Instance.new("ScreenGui")
+    espGui.Name = "hoanhub_esp"
+    espGui.IgnoreGuiInset = true
+    espGui.ResetOnSpawn = false
+    espGui.DisplayOrder = 998
+    espGui.Parent = guiParent
+end
+
+local esp = {}
+
+local function ensureESP(plr)
+    if esp[plr] then return esp[plr] end
+    local t = {}
+    if hasDrawing then
+        t.box = Drawing.new("Square")
+        t.box.Thickness = 1.5
+        t.box.Filled = false
+        t.box.Color = COLORS.accent
+        t.box.Transparency = 1
+        t.box.Visible = false
+
+        t.name = Drawing.new("Text")
+        t.name.Size = 13
+        t.name.Center = true
+        t.name.Outline = true
+        t.name.OutlineColor = Color3.new(0, 0, 0)
+        t.name.Color = COLORS.text
+        t.name.Transparency = 1
+        t.name.Visible = false
+
+        t.dist = Drawing.new("Text")
+        t.dist.Size = 12
+        t.dist.Center = true
+        t.dist.Outline = true
+        t.dist.OutlineColor = Color3.new(0, 0, 0)
+        t.dist.Color = COLORS.accent
+        t.dist.Transparency = 1
+        t.dist.Visible = false
+
+        t.healthBg = Drawing.new("Square")
+        t.healthBg.Filled = true
+        t.healthBg.Color = Color3.fromRGB(40, 40, 40)
+        t.healthBg.Transparency = 1
+        t.healthBg.Visible = false
+
+        t.health = Drawing.new("Square")
+        t.health.Filled = true
+        t.health.Color = COLORS.green
+        t.health.Transparency = 1
+        t.health.Visible = false
+
+        t.tracer = Drawing.new("Line")
+        t.tracer.Thickness = 1
+        t.tracer.Color = COLORS.accent
+        t.tracer.Transparency = 1
+        t.tracer.Visible = false
+    else
+        t.box = Instance.new("Frame")
+        t.box.BackgroundTransparency = 1
+        t.box.BorderSizePixel = 0
+        t.box.Visible = false
+        t.box.Parent = espGui
+        local stroke = Instance.new("UIStroke")
+        stroke.Color = COLORS.accent
+        stroke.Thickness = 1.5
+        stroke.Parent = t.box
+
+        t.name = Instance.new("TextLabel")
+        t.name.BackgroundTransparency = 1
+        t.name.TextColor3 = COLORS.text
+        t.name.Font = Enum.Font.GothamBold
+        t.name.TextSize = 13
+        t.name.TextStrokeTransparency = 0.4
+        t.name.Visible = false
+        t.name.Parent = espGui
+
+        t.dist = Instance.new("TextLabel")
+        t.dist.BackgroundTransparency = 1
+        t.dist.TextColor3 = COLORS.accent
+        t.dist.Font = Enum.Font.Gotham
+        t.dist.TextSize = 12
+        t.dist.TextStrokeTransparency = 0.4
+        t.dist.Visible = false
+        t.dist.Parent = espGui
+
+        t.healthBg = Instance.new("Frame")
+        t.healthBg.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+        t.healthBg.BorderSizePixel = 0
+        t.healthBg.Visible = false
+        t.healthBg.Parent = espGui
+
+        t.health = Instance.new("Frame")
+        t.health.BackgroundColor3 = COLORS.green
+        t.health.BorderSizePixel = 0
+        t.health.Visible = false
+        t.health.Parent = espGui
+    end
+    esp[plr] = t
+    return t
+end
+
+local function hideESP(t)
+    if not t then return end
+    if hasDrawing then
+        for _, k in ipairs({"box", "name", "dist", "healthBg", "health", "tracer"}) do
+            if t[k] then t[k].Visible = false end
+        end
+    else
+        for _, k in ipairs({"box", "name", "dist", "healthBg", "health"}) do
+            if t[k] then t[k].Visible = false end
+        end
+    end
+end
+
+local function updateESP(t, plr, hrp, hum, cam)
+    local headPos = hrp.Position + Vector3.new(0, 2.6, 0)
+    local feetPos = hrp.Position - Vector3.new(0, 2.6, 0)
+    local headS, onHead = cam:WorldToViewportPoint(headPos)
+    local feetS, onFeet = cam:WorldToViewportPoint(feetPos)
+    if not (onHead and onFeet and headS.Z > 0 and feetS.Z > 0) then
+        hideESP(t)
+        return
+    end
+    local h = math.abs(feetS.Y - headS.Y)
+    if h < 6 then h = 6 end
+    local w = h * 0.55
+    local x = headS.X - w * 0.5
+    local y = headS.Y
+    local dist = (hrp.Position - cam.CFrame.Position).Magnitude
+    local hpFrac = 0
+    if hum.MaxHealth > 0 then
+        hpFrac = math.clamp(hum.Health / hum.MaxHealth, 0, 1)
+    end
+    local nameText = plr.DisplayName
+
+    if hasDrawing then
+        t.box.Visible = true
+        t.box.Position = Vector2.new(x, y)
+        t.box.Size = Vector2.new(w, h)
+
+        if Config.ESPName then
+            t.name.Visible = true
+            t.name.Text = nameText
+            t.name.Position = Vector2.new(x + w * 0.5, y - 16)
+        else
+            t.name.Visible = false
+        end
+
+        if Config.ESPDistance then
+            t.dist.Visible = true
+            t.dist.Text = string.format("%dm", math.floor(dist + 0.5))
+            t.dist.Position = Vector2.new(x + w * 0.5, y + h + 2)
+        else
+            t.dist.Visible = false
+        end
+
+        if Config.ESPHealth then
+            local bx = x - 6
+            t.healthBg.Visible = true
+            t.healthBg.Position = Vector2.new(bx, y)
+            t.healthBg.Size = Vector2.new(3, h)
+            t.health.Visible = true
+            t.health.Position = Vector2.new(bx, y + h * (1 - hpFrac))
+            t.health.Size = Vector2.new(3, h * hpFrac)
+        else
+            t.healthBg.Visible = false
+            t.health.Visible = false
+        end
+
+        if Config.ESPTracer then
+            t.tracer.Visible = true
+            t.tracer.From = Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y)
+            t.tracer.To = Vector2.new(headS.X, headS.Y)
+        else
+            t.tracer.Visible = false
+        end
+    else
+        t.box.Visible = true
+        t.box.Position = UDim2.new(0, x, 0, y)
+        t.box.Size = UDim2.new(0, w, 0, h)
+
+        if Config.ESPName then
+            t.name.Visible = true
+            t.name.Text = nameText
+            t.name.Size = UDim2.new(0, 160, 0, 16)
+            t.name.Position = UDim2.new(0, x + w * 0.5 - 80, 0, y - 18)
+            t.name.TextXAlignment = Enum.TextXAlignment.Center
+        else
+            t.name.Visible = false
+        end
+
+        if Config.ESPDistance then
+            t.dist.Visible = true
+            t.dist.Text = string.format("%dm", math.floor(dist + 0.5))
+            t.dist.Size = UDim2.new(0, 80, 0, 14)
+            t.dist.Position = UDim2.new(0, x + w * 0.5 - 40, 0, y + h + 2)
+            t.dist.TextXAlignment = Enum.TextXAlignment.Center
+        else
+            t.dist.Visible = false
+        end
+
+        if Config.ESPHealth then
+            local bx = x - 6
+            t.healthBg.Visible = true
+            t.healthBg.Position = UDim2.new(0, bx, 0, y)
+            t.healthBg.Size = UDim2.new(0, 3, 0, h)
+            t.health.Visible = true
+            t.health.Position = UDim2.new(0, bx, 0, y + h * (1 - hpFrac))
+            t.health.Size = UDim2.new(0, 3, 0, h * hpFrac)
+        else
+            t.healthBg.Visible = false
+            t.health.Visible = false
+        end
+    end
+end
+
+-- ============================ FOV CIRCLE ============================
+local fovCircle = nil
+if testDrawing("Circle") then
+    fovCircle = Drawing.new("Circle")
+    fovCircle.Thickness = 1.5
+    fovCircle.Color = COLORS.accent
+    fovCircle.Transparency = 0.6
+    fovCircle.Filled = false
+    fovCircle.Visible = false
+end
+
+-- ============================ AIMBOT ================================
+local function getAimbotTarget(cam, range, fov, teamCheck)
+    local camPos = cam.CFrame.Position
+    local camLook = cam.CFrame.LookVector
+    local best = nil
+    local bestAngle = math.huge
+    local halfFov = fov * 0.5
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer then
+            local char = plr.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if hrp and hum and hum.Health > 0 then
+                local skip = false
+                if teamCheck and plr.Team ~= nil and LocalPlayer.Team ~= nil and plr.Team == LocalPlayer.Team then
+                    skip = true
+                end
+                if not skip then
+                    local targetPos = hrp.Position + Vector3.new(0, 1.5, 0)
+                    local delta = targetPos - camPos
+                    local dist = delta.Magnitude
+                    if dist <= range and dist > 0.1 then
+                        local dot = camLook:Dot(delta.Unit)
+                        local angle = math.deg(math.acos(math.clamp(dot, -1, 1)))
+                        if angle <= halfFov and angle < bestAngle then
+                            bestAngle = angle
+                            best = {plr = plr, pos = targetPos}
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+
+-- ============================ MAIN LOOP =============================
+local renderConn = RunService.RenderStepped:Connect(function(dt)
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+
+    -- ESP
+    if Config.ESP then
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LocalPlayer then
+                local char = plr.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                local t = esp[plr]
+                local visible = false
+                if hrp and hum and hum.Health > 0 then
+                    if not (Config.ESPTeamCheck and plr.Team ~= nil and LocalPlayer.Team ~= nil and plr.Team == LocalPlayer.Team) then
+                        visible = true
+                    end
+                end
+                if visible then
+                    if not t then t = ensureESP(plr) end
+                    updateESP(t, plr, hrp, hum, cam)
+                else
+                    if t then hideESP(t) end
+                end
+            end
+        end
+    else
+        for _, t in pairs(esp) do
+            hideESP(t)
+        end
+    end
+
+    -- Locator
+    if Config.Locator then
+        local entries = {}
+        local nearest = nil
+        local nearestDist = math.huge
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LocalPlayer then
+                local char = plr.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if hrp and hum and hum.Health > 0 then
+                    if not (Config.LocatorTeamCheck and plr.Team ~= nil and LocalPlayer.Team ~= nil and plr.Team == LocalPlayer.Team) then
+                        local d = (hrp.Position - cam.CFrame.Position).Magnitude
+                        entries[#entries + 1] = {plr = plr, dist = d, pos = hrp.Position}
+                        if d < nearestDist then
+                            nearestDist = d
+                            nearest = {plr = plr, dist = d, pos = hrp.Position}
+                        end
+                    end
+                end
+            end
+        end
+
+        if Config.LocatorCompass then
+            compass.Visible = true
+            if nearest then
+                local to = nearest.pos - cam.CFrame.Position
+                local flatTo = Vector3.new(to.X, 0, to.Z)
+                local look = cam.CFrame.LookVector
+                local right = cam.CFrame.RightVector
+                local flatLook = Vector3.new(look.X, 0, look.Z)
+                local flatRight = Vector3.new(right.X, 0, right.Z)
+                if flatTo.Magnitude > 0.01 and flatLook.Magnitude > 0.01 and flatRight.Magnitude > 0.01 then
+                    flatTo = flatTo.Unit
+                    flatLook = flatLook.Unit
+                    flatRight = flatRight.Unit
+                    local xcomp = flatTo:Dot(flatRight)
+                    local ycomp = flatTo:Dot(flatLook)
+                    local ang = math.deg(math.atan2(xcomp, ycomp))
+                    arrow.Rotation = ang
+                end
+                compassInfo.Text = string.format("%s • %dm", nearest.plr.DisplayName, math.floor(nearest.dist + 0.5))
+            else
+                arrow.Rotation = 0
+                compassInfo.Text = "Không có người chơi"
+            end
+        else
+            compass.Visible = false
+        end
+
+        if Config.LocatorList then
+            locatorList.Visible = true
+            table.sort(entries, function(a, b) return a.dist < b.dist end)
+            for i = 1, 5 do
+                local row = locatorRows[i]
+                local e = entries[i]
+                if e then
+                    row.Visible = true
+                    row.Text = string.format("%d. %s — %dm", i, e.plr.DisplayName, math.floor(e.dist + 0.5))
+                else
+                    row.Visible = false
+                end
+            end
+        else
+            locatorList.Visible = false
+        end
+    else
+        compass.Visible = false
+        locatorList.Visible = false
+    end
+
+    -- Aimbot
+    if Config.Aimbot then
+        local canAim = true
+        if Config.AimbotRightClickOnly then
+            canAim = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+        end
+        if canAim then
+            local target = getAimbotTarget(cam, Config.AimbotRange, Config.AimbotFOV, Config.AimbotTeamCheck)
+            if target then
+                local desired = CFrame.new(cam.CFrame.Position, target.pos)
+                local alpha = math.clamp(Config.AimbotSmooth * dt * 60, 0.01, 1)
+                cam.CFrame = cam.CFrame:Lerp(desired, alpha)
+            end
+        end
+    end
+
+    -- FOV circle
+    if fovCircle then
+        if Config.Aimbot and Config.AimbotFOVCircle then
+            fovCircle.Visible = true
+            fovCircle.Position = Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
+            local half = math.rad(Config.AimbotFOV * 0.5)
+            local camHalf = math.rad(cam.FieldOfView * 0.5)
+            local radius = (math.tan(half) / math.tan(camHalf)) * (cam.ViewportSize.Y * 0.5)
+            fovCircle.Radius = math.max(radius, 8)
+        else
+            fovCircle.Visible = false
+        end
+    end
+end)
+addCleanup(function() renderConn:Disconnect() end)
+
+-- ============================ KEYBIND ===============================
+local inputConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        main.Visible = not main.Visible
+    end
+end)
+addCleanup(function() inputConn:Disconnect() end)
+
+-- ============================ CLEANUP PLAYER ========================
+local removeConn = Players.PlayerRemoving:Connect(function(plr)
+    local t = esp[plr]
+    if t then
+        if hasDrawing then
+            for _, v in pairs(t) do
+                if type(v) == "userdata" or type(v) == "table" then
+                    pcall(function() v:Remove() end)
+                end
+            end
+        else
+            for _, v in pairs(t) do
+                if typeof(v) == "Instance" then v:Destroy() end
+            end
+        end
+        esp[plr] = nil
+    end
+end)
+addCleanup(function() removeConn:Disconnect() end)
+
+-- ============================ REGISTER CLEANUP ======================
+addCleanup(function()
+    pcall(function() gui:Destroy() end)
+    if espGui then pcall(function() espGui:Destroy() end) end
+    if hasDrawing then
+        for _, t in pairs(esp) do
+            for _, v in pairs(t) do
+                if type(v) == "userdata" or type(v) == "table" then
+                    pcall(function() v:Remove() end)
+                end
+            end
+        end
+        if fovCircle then pcall(function() fovCircle:Remove() end) end
+    end
+end)
+
+if type(getgenv) == "function" then
+    getgenv().hoanhub_cleanup = function()
+        for i = #cleanupTasks, 1, -1 do
+            pcall(cleanupTasks[i])
+        end
+    end
+end
+
+print("[hoanhub] Đã tải menu. RightShift hoặc nút H để ẩn/hiện.")
