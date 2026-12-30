@@ -313,7 +313,7 @@ chk_tools(){ local up=0 fx=
   {
     curl -V >/dev/null 2>&1 || { apt update && up=1 && (apt install -y -o Dpkg::Options::=--force-confold openssl libcurl curl 2>/dev/null || apt install -y curl); fx+=" curl"; }
     command -v aria2c >/dev/null 2>&1 || { [ $up = 1 ] || { apt update && up=1; }; apt install -y -o Dpkg::Options::=--force-confold aria2; fx+=" aria2"; }
-    command -v grep >/dev/null 2>&1 || { apt install -y -o Dpkg::Options::=--force-confold grep; fx+=" grep"; }
+    command -v grep >/dev/null 2>&1 || { [ $up = 1 ] || { apt update && up=1; }; apt install -y -o Dpkg::Options::=--force-confold grep; fx+=" grep"; }
   } >"$D/boot.log" 2>&1
   if curl -V >/dev/null 2>&1 && command -v aria2c >/dev/null 2>&1 && command -v grep >/dev/null 2>&1; then
     [ -z "$fx" ] && echo "sẵn sàng" || echo "đã cài/sửa${fx}"
@@ -323,6 +323,7 @@ chk_tools(){ local up=0 fx=
 }
 chk_net(){ local t
   [ $DEMO = 1 ] && { sleep 0.4; echo "demo"; return 0; }
+  curl -V >/dev/null 2>&1 || { echo "chưa có curl"; return 2; }
   t=$(curl -sI -o /dev/null --max-time 8 -w '%{time_total}' https://www.mediafire.com) || { echo "mất kết nối"; return 1; }
   echo "${t:0:4}s"
 }
@@ -365,8 +366,8 @@ dl(){ local i=$1 d t ua c A
     for ua in "" "$UA"; do
       A=(); [ -n "$ua" ] && A=(-A "$ua")
       c=$(curl -sL --connect-timeout 6 --max-time 15 "${A[@]}" -o $T/h$i -w '%{http_code}' "${U[i-1]}")
-      d=$(grep -oP 'https://download[^"]+' $T/h$i 2>/dev/null | head -1)
-      [ -z "$d" ] && d=$(grep -oP 'data-scrambled-url="\K[^"]+' $T/h$i 2>/dev/null | head -1 | base64 -d 2>/dev/null)
+      d=$(grep -oE 'https://download[^"]+' "$T/h$i" 2>/dev/null | head -1)
+      [ -z "$d" ] && d=$(grep -oE 'data-scrambled-url="[^"]+"' "$T/h$i" 2>/dev/null | head -1 | cut -d'"' -f2 | base64 -d 2>/dev/null)
       [ -n "$d" ] && break 2
       case $c in 404|410) break 2;; esac
     done
@@ -457,7 +458,7 @@ after(){ local i NB=
     for i in $(seq 1 $N); do [ "$(<$T/s$i)" = DONE ] && NB+="package:com.demo.clone$i"$'\n'; done
   else NB=$(pkgs | LC_ALL=C comm -13 "$D/.before" - | sed 's/^.*=/package:/' | sort -u); fi
   NEW=$(printf '%s\n%s\n' "$NEW" "$NB" | sed '/^$/d' | sort -u)
-  echo "$NEW" > "$D/installed_new.txt"
+  if [ -z "$NEW" ]; then rm -f "$D/installed_new.txt"; else echo "$NEW" > "$D/installed_new.txt"; fi
   ttyfix
 }
 uninstall(){ local p r k keep=
@@ -520,9 +521,15 @@ menu(){ local k i f bad=0
 layout
 printf '\e[?25l\e[2J\e[H'
 header 0; printf '%s' "$HDR"
-# [FIX 2] check mạng TRƯỚC check tool → thông báo đúng nguyên nhân
-step "kiểm tra kết nối mạng" chk_net;    [ $RC = 0 ] && NET_OK=1 || die "không có mạng — bật Wi-Fi/4G rồi chạy lại nhé"
+# [FIX 2] check mạng TRƯỚC check tool → thông báo đúng nguyên nhân (nếu thiếu/lỗi curl thì cài tool xong kiểm tra mạng lại)
+step "kiểm tra kết nối mạng" chk_net
+NET_RC=$RC
+[ $NET_RC = 0 ] && NET_OK=1
+[ $NET_RC = 1 ] && die "không có mạng — bật Wi-Fi/4G rồi chạy lại nhé"
 step "kiểm tra công cụ"      chk_tools;  [ $RC = 1 ] && die "thiếu curl/aria2 và không cài được — xem ~/apk/boot.log"
+if [ $NET_RC = 2 ]; then
+  step "kiểm tra kết nối mạng" chk_net;  [ $RC = 0 ] && NET_OK=1 || die "không có mạng — bật Wi-Fi/4G rồi chạy lại nhé"
+fi
 step "kiểm tra quyền root" chk_root; [ $RC = 0 ] && ROOT_OK=1
 step "kiểm tra dung lượng" chk_disk
 if [ $ROOT_OK = 0 ]; then
