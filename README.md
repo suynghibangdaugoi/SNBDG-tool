@@ -40,12 +40,12 @@ Có hai cách để dùng script:
 
 Cách A — Chạy trực tiếp từ link raw (khuyên dùng cho lần đầu)
 bash
-bash <(curl -fsSL https://raw.githubusercontent.com/suynghibangdaugoi/SNBDG-tool/main/Runv1.62)
-Lệnh trên sẽ tải script Runv1.62 và thực thi ngay trong Termux.
+bash <(curl -fsSL https://raw.githubusercontent.com/suynghibangdaugoi/SNBDG-tool/main/run.sh)
+Lệnh trên sẽ tải script run.sh và thực thi ngay trong Termux.
 
 Cách B — Tải về máy rồi chạy
 bash
-curl -fsSL -o snbdg_run.sh https://raw.githubusercontent.com/suynghibangdaugoi/SNBDG-tool/main/Runv1.62
+curl -fsSL -o snbdg_run.sh https://raw.githubusercontent.com/suynghibangdaugoi/SNBDG-tool/main/run.sh
 bash snbdg_run.sh
 4. Chế độ xem trước giao diện (--demo)
 Nếu chỉ muốn xem giao diện mà không cần root và không cần mạng:
@@ -105,7 +105,7 @@ Giấy phép: Chưa được khai báo trong repository. Vui lòng liên hệ t�
 
 🔗 Liên kết hữu ích
 Chạy trực tiếp (raw):
-https://raw.githubusercontent.com/suynghibangdaugoi/SNBDG-tool/main/Runv1.62
+https://raw.githubusercontent.com/suynghibangdaugoi/SNBDG-tool/main/run.sh
 
 Trang GitHub:
 https://github.com/suynghibangdaugoi/SNBDG-tool
